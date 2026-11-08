@@ -1,0 +1,77 @@
+name: Build Spore (Windows + macOS)
+
+# This file goes to .github/workflows/build.yml in the Spore repository.
+# The repository root contains CMakeLists.txt, Source/ (and optionally tests/). JUCE is fetched during the build.
+#   - every push / manual run: builds and uploads the plugin as an artifact
+#   - push a tag like v1.0.0: also creates a GitHub Release with the Windows and macOS zips
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PLUGIN_NAME: Spore
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch JUCE 8.0.12
+        run: git clone --depth 1 --branch 8.0.12 https://github.com/juce-framework/JUCE.git JUCE
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      # ---- Windows ----
+      - name: Zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path "build/${env:PLUGIN_NAME}_artefacts/Release/VST3/${env:PLUGIN_NAME}.vst3" -DestinationPath "dist/${env:PLUGIN_NAME}-Windows-VST3.zip"
+
+      # ---- macOS: ad-hoc signature (enough to run on your own Mac).
+      # For selling: replace "-" with your Developer ID and add notarization (needs the Apple Developer account).
+      - name: Sign ad-hoc and zip (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          codesign --force --deep -s - "build/${PLUGIN_NAME}_artefacts/Release/VST3/${PLUGIN_NAME}.vst3"
+          codesign --force --deep -s - "build/${PLUGIN_NAME}_artefacts/Release/AU/${PLUGIN_NAME}.component"
+          mkdir -p dist/pkg
+          cp -R "build/${PLUGIN_NAME}_artefacts/Release/VST3/${PLUGIN_NAME}.vst3" dist/pkg/
+          cp -R "build/${PLUGIN_NAME}_artefacts/Release/AU/${PLUGIN_NAME}.component" dist/pkg/
+          ditto -c -k --keepParent dist/pkg "dist/${PLUGIN_NAME}-macOS.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PLUGIN_NAME }}-${{ runner.os }}
+          path: dist/*.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "${{ github.ref_name }}" dist/*.zip --repo "${{ github.repository }}" --title "${{ env.PLUGIN_NAME }} ${{ github.ref_name }}" --generate-notes
