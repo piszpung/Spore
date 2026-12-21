@@ -24,6 +24,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -34,7 +35,8 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSPORE_BUILD_TESTS=ON
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        # a fixed number: without one, make starts every compiler at once and the macOS runner runs out of memory
+        run: cmake --build build --config Release --parallel 3
 
       - name: Test
         shell: bash
