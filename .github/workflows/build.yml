@@ -31,10 +31,17 @@ jobs:
         run: git clone --depth 1 --branch 8.0.12 https://github.com/juce-framework/JUCE.git JUCE
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSPORE_BUILD_TESTS=ON
 
       - name: Build
         run: cmake --build build --config Release --parallel
+
+      - name: Test
+        shell: bash
+        run: |
+          bin=build; [ -d build/Release ] && bin=build/Release
+          $bin/test_engine level safety sched pitch stereo freeze content midi latency pad
+          find build -type f \( -name proc_test -o -name proc_test.exe \) -exec {} +
 
       # ---- Windows ----
       - name: Zip (Windows)
@@ -42,18 +49,19 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path "build/${env:PLUGIN_NAME}_artefacts/Release/VST3/${env:PLUGIN_NAME}.vst3" -DestinationPath "dist/${env:PLUGIN_NAME}-Windows-VST3.zip"
+          Compress-Archive -Path "build/Spore_artefacts/Release/VST3/Spore.vst3", "build/SporeKeys_artefacts/Release/VST3/Spore Keys.vst3" -DestinationPath "dist/${env:PLUGIN_NAME}-Windows-VST3.zip"
 
       # ---- macOS: ad-hoc signature (enough to run on your own Mac).
       # For selling: replace "-" with your Developer ID and add notarization (needs the Apple Developer account).
       - name: Sign ad-hoc and zip (macOS)
         if: runner.os == 'macOS'
         run: |
-          codesign --force --deep -s - "build/${PLUGIN_NAME}_artefacts/Release/VST3/${PLUGIN_NAME}.vst3"
-          codesign --force --deep -s - "build/${PLUGIN_NAME}_artefacts/Release/AU/${PLUGIN_NAME}.component"
           mkdir -p dist/pkg
-          cp -R "build/${PLUGIN_NAME}_artefacts/Release/VST3/${PLUGIN_NAME}.vst3" dist/pkg/
-          cp -R "build/${PLUGIN_NAME}_artefacts/Release/AU/${PLUGIN_NAME}.component" dist/pkg/
+          for p in "build/Spore_artefacts/Release/VST3/Spore.vst3" "build/Spore_artefacts/Release/AU/Spore.component" \
+                   "build/SporeKeys_artefacts/Release/VST3/Spore Keys.vst3" "build/SporeKeys_artefacts/Release/AU/Spore Keys.component"; do
+            codesign --force --deep -s - "$p"
+            cp -R "$p" dist/pkg/
+          done
           ditto -c -k --keepParent dist/pkg "dist/${PLUGIN_NAME}-macOS.zip"
 
       - name: Upload artifact
